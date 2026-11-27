@@ -3,7 +3,7 @@
 Encode arbitrary bytes into a WAV file using Bell-202-style Audio Frequency-Shift Keying (AFSK), and decode them back — losslessly.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Rust](https://img.shields.io/badge/rust-1.75%2B-orange.svg)](https://www.rust-lang.org/)
+[![Rust](https://img.shields.io/badge/rust-1.100.1-orange.svg)](https://www.rust-lang.org/)
 [![docs](https://img.shields.io/badge/docs-cargo%20doc-green.svg)](#api-documentation)
 
 ---
@@ -18,7 +18,7 @@ It is also the audio codec layer underpinning [HAMNET-RELAY](docs/hamnet-relay-b
 
 ## Installation
 
-Requires **Rust 1.75+** (2021 edition).
+Use **Rust 1.100.1** for this checkout. The repository and CI pin this tested compiler (2021 edition).
 
 ```bash
 cargo install rustwave
@@ -29,7 +29,7 @@ Or build from source:
 ```bash
 git clone https://github.com/csd113/rustwave
 cd rustwave
-cargo build --release
+cargo build --locked --release
 # binary at: target/release/rustwave-cli
 ```
 
@@ -153,10 +153,13 @@ cargo test
 
 ### Development Quality Gate
 
-A strict dev-check script runs `fmt`, `clippy` (pedantic + nursery), `cargo test`, `cargo audit`, and `cargo deny` in sequence:
+Run the same formatting, strict lint, test, and dependency checks as CI:
 
 ```bash
-./dev-check-strict.sh
+cargo fmt --all --check
+cargo clippy --locked --all-targets --all-features -- -D warnings
+cargo test --locked --all-features
+cargo deny --locked check
 ```
 
 ---
@@ -174,9 +177,9 @@ cargo doc --open
 ## Contributing
 
 1. Fork the repository and create a feature branch off `main`.
-2. Run `./dev-check-strict.sh` — all checks must pass before submitting.
+2. Run the development quality gate above before submitting.
 3. Open a pull request with a clear description of the change and any relevant test coverage.
-4. Follow standard Rust style (`rustfmt` defaults). Clippy pedantic warnings are treated as errors.
+4. Follow standard Rust style (`rustfmt` defaults). CI treats Clippy warnings as errors.
 
 ---
 

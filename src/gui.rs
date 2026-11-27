@@ -198,13 +198,16 @@ impl AfskGui {
 // ─── eframe::App ─────────────────────────────────────────────────────────────
 
 impl eframe::App for AfskGui {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.poll_worker();
+        let ctx = ui.ctx().clone();
 
         // Extract only the path to avoid cloning the entire Vec<DroppedFile> every frame.
         let dropped_path: Option<PathBuf> = ctx.input(|i| {
-            let file = i.raw.dropped_files.first()?;
-            file.path.clone()
+            i.raw
+                .dropped_files
+                .first()
+                .map(|file| file.path().to_path_buf())
         });
         if let Some(p) = dropped_path {
             if !matches!(self.state, State::Processing { .. }) {
@@ -224,7 +227,7 @@ impl eframe::App for AfskGui {
 
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(bg_dark))
-            .show(ctx, |ui| {
+            .show(ui, |ui| {
                 let avail = ui.available_size();
                 ui.add_space(18.0);
                 ui.vertical_centered(|ui| {

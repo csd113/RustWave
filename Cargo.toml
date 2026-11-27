@@ -2,6 +2,7 @@
 name = "rustwave"
 version = "0.1.0"
 edition = "2021"
+rust-version = "1.100.1"
 license = "MIT"
 description = "RustWave audio codec — encode bytes to WAV, decode WAV to bytes"
 
@@ -13,18 +14,28 @@ path = "src/main.rs"
 # — existing —
 clap    = { version = "4", features = ["derive"] }
 hound   = "3"
-eframe  = "0.31"
+# Preserve the OpenGL renderer and existing desktop integrations. Newer eframe
+# releases default to WGPU instead.
+eframe = { version = "0.37", default-features = false, features = [
+    "accesskit", "clipboard", "default_fonts", "glow", "links",
+    "wayland", "web_screen_reader", "x11",
+] }
+# Keep the window-system features previously enabled by eframe's winit/default.
+winit = { version = "0.30.13" }
 
 # — NEW: async runtime (required for axum) —
 tokio   = { version = "1", features = ["full"] }
 
 # — NEW: HTTP server —
-axum    = { version = "0.7", features = ["multipart"] }
-tower   = "0.4"
-tower-http = { version = "0.5", features = ["cors", "limit"] }
+axum    = { version = "0.8", features = ["multipart"] }
+tower   = "0.5"
+tower-http = { version = "0.7", features = ["cors", "limit"] }
 
 # — NEW: HTTP client (forward WAV to Broadcaster) —
-reqwest = { version = "0.12", features = ["multipart", "json"] }
+# Keep platform TLS and the existing default HTTP features.
+reqwest = { version = "0.13", default-features = false, features = [
+    "charset", "http2", "json", "multipart", "native-tls", "system-proxy",
+] }
 
 # — NEW: serialisation —
 serde       = { version = "1", features = ["derive"] }
