@@ -10,7 +10,7 @@ pub mod models;
 pub mod state;
 pub mod wave;
 
-use axum::{routing::get, routing::post, Router};
+use axum::{Router, routing::get, routing::post};
 use std::net::SocketAddr;
 use tower_http::cors::CorsLayer;
 use tower_http::limit::RequestBodyLimitLayer;

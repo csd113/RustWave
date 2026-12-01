@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 pub use decoder::{bits_to_bytes, decode, decode_progress};
 pub use encoder::{encode, encode_progress};
-pub use framer::{deframe, frame, Decoded};
+pub use framer::{Decoded, deframe, frame};
 pub use wav::{read, read_from_bytes, write, write_to_bytes};
 
 /// Encode an input file into an AFSK WAV file at `output`.

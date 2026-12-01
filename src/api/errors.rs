@@ -5,9 +5,9 @@
 
 use crate::api::models::{ErrorDetail, ErrorEnvelope};
 use axum::{
+    Json,
     http::StatusCode,
     response::{IntoResponse, Response},
-    Json,
 };
 
 #[derive(Debug)]

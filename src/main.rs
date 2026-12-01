@@ -129,11 +129,7 @@ fn run() -> Result<(), String> {
 }
 
 const fn plural(n: usize) -> &'static str {
-    if n == 1 {
-        ""
-    } else {
-        "s"
-    }
+    if n == 1 { "" } else { "s" }
 }
 
 fn write_stderr_line(args: Arguments<'_>) -> Result<(), String> {

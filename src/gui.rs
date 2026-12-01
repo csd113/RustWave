@@ -7,8 +7,9 @@
 use std::{
     path::PathBuf,
     sync::{
+        Arc,
         atomic::{AtomicU32, Ordering},
-        mpsc, Arc,
+        mpsc,
     },
     thread,
     time::Duration,
@@ -209,10 +210,10 @@ impl eframe::App for AfskGui {
                 .first()
                 .map(|file| file.path().to_path_buf())
         });
-        if let Some(p) = dropped_path {
-            if !matches!(self.state, State::Processing { .. }) {
-                self.start_processing(p, ctx.clone());
-            }
+        if let Some(p) = dropped_path
+            && !matches!(self.state, State::Processing { .. })
+        {
+            self.start_processing(p, ctx.clone());
         }
 
         if matches!(self.state, State::Processing { .. }) {

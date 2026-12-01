@@ -9,7 +9,7 @@
 //!                        `ChanNet`'s /chan/command, receives the ZIP response, AFSK-encodes
 //!                        it into WAV, and calls `forward_to_broadcaster()` for transmission.
 
-use axum::{extract::State, Json};
+use axum::{Json, extract::State};
 use tracing::info;
 use uuid::Uuid;
 
