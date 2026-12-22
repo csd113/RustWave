@@ -18,7 +18,7 @@ It is also the audio codec layer underpinning [HAMNET-RELAY](docs/hamnet-relay-b
 
 ## Installation
 
-Use **Rust 1.100.1** for this checkout. The repository and CI pin this tested compiler (2021 edition).
+Use **Rust 1.100.1** for this checkout. The repository and CI pin this tested compiler (2024 edition).
 
 ```bash
 cargo install rustwave
