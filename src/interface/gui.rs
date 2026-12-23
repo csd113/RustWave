@@ -1,11 +1,13 @@
-//! GUI front-end — launched with `rustwave-cli -gui`.
+//! GUI front-end — launched with `rustwave-cli --gui`.
 //!
 //! Drag any file onto the window:
 //!   • WAV  → decoded, output saved with the ORIGINAL filename next to the binary
 //!   • Other → encoded to `<stem>_encoded.wav` next to the binary
 
+use super::daemon;
+use crate::transports::audio;
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         Arc,
         atomic::{AtomicU32, Ordering},
@@ -17,18 +19,58 @@ use std::{
 
 use eframe::egui::{self, Color32, CornerRadius, FontId, Pos2, Rect, Stroke, Vec2};
 
-// ─── State machine ───────────────────────────────────────────────────────────
+#[derive(Clone, Copy)]
+enum Action {
+    Encode,
+    Decode,
+}
+
+impl Action {
+    fn for_path(path: &Path) -> Self {
+        if path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("wav"))
+        {
+            Self::Decode
+        } else {
+            Self::Encode
+        }
+    }
+
+    const fn label(self) -> &'static str {
+        match self {
+            Self::Encode => "Encoding",
+            Self::Decode => "Decoding",
+        }
+    }
+
+    fn process(
+        self,
+        path: &Path,
+        directory: &Path,
+        on_progress: impl Fn(f32),
+    ) -> Result<PathBuf, String> {
+        match self {
+            Self::Decode => audio::decode_file_progress(path, None, Some(directory), on_progress)
+                .map(|file| file.path),
+            Self::Encode => {
+                let output = directory.join(audio::encoded_name(path));
+                audio::encode_file_progress(path, &output, on_progress).map(|_| output)
+            }
+        }
+    }
+}
 
 enum State {
     Idle,
     Processing {
         filename: String,
-        action: &'static str,
+        action: Action,
         progress: Arc<AtomicU32>,
         rx: mpsc::Receiver<Result<PathBuf, String>>,
     },
     Done {
-        action: &'static str,
+        action: Action,
         output: PathBuf,
     },
     Failed(String),
@@ -41,68 +83,42 @@ pub struct AfskGui {
 }
 
 impl AfskGui {
+    #[must_use]
     pub const fn new(_cc: &eframe::CreationContext<'_>) -> Self {
         Self { state: State::Idle }
     }
 
     fn start_processing(&mut self, path: PathBuf, ctx: egui::Context) {
-        let is_wav = path
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("wav"));
-
+        let action = Action::for_path(&path);
         let filename = path
             .file_name()
             .unwrap_or_default()
             .to_string_lossy()
             .into_owned();
 
-        let action: &'static str = if is_wav { "Decoding" } else { "Encoding" };
         let progress = Arc::new(AtomicU32::new(0));
         let (tx, rx) = mpsc::channel::<Result<PathBuf, String>>();
 
-        let binary_dir = std::env::current_exe()
-            .ok()
-            .and_then(|p| p.parent().map(PathBuf::from))
-            .unwrap_or_else(|| PathBuf::from("."));
+        let binary_dir = super::executable_directory();
 
-        {
-            let progress = Arc::clone(&progress);
-            let thread_filename = filename.clone();
-            thread::spawn(move || {
-                let prog = Arc::clone(&progress);
-                let ctx2 = ctx.clone();
-                let on_progress = move |v: f32| {
-                    prog.store((v.clamp(0.0, 1.0) * 1_000_000.0) as u32, Ordering::Relaxed);
-                    ctx2.request_repaint_after(Duration::from_millis(16));
+        let worker_progress = Arc::clone(&progress);
+        let result = thread::Builder::new()
+            .name("rustwave-codec".into())
+            .spawn(move || {
+                let on_progress = |value: f32| {
+                    worker_progress.store(value.to_bits(), Ordering::Relaxed);
+                    ctx.request_repaint_after(Duration::from_millis(16));
                 };
+                let outcome = action.process(&path, &binary_dir, on_progress);
 
-                let outcome: Result<PathBuf, String> = if is_wav {
-                    crate::wav::read(&path)
-                        .and_then(|samples| crate::decoder::decode_progress(&samples, on_progress))
-                        .and_then(|decoded| {
-                            let out = binary_dir.join(&decoded.filename);
-                            std::fs::write(&out, &decoded.data)
-                                .map(|()| out)
-                                .map_err(|e| e.to_string())
-                        })
-                } else {
-                    std::fs::read(&path)
-                        .map_err(|e| e.to_string())
-                        .and_then(|data| {
-                            crate::framer::frame(&data, &thread_filename)
-                                .map(|framed| crate::encoder::encode_progress(&framed, on_progress))
-                        })
-                        .and_then(|samples| {
-                            let stem = path.file_stem().unwrap_or_default().to_string_lossy();
-                            let out = binary_dir.join(format!("{stem}_encoded.wav"));
-                            crate::wav::write(&out, &samples).map(|()| out)
-                        })
-                };
-
-                progress.store(1_000_000, Ordering::Relaxed);
-                let _ = tx.send(outcome);
-                ctx.request_repaint();
+                // The receiver is gone if the window closed while processing.
+                if tx.send(outcome).is_ok() {
+                    ctx.request_repaint();
+                }
             });
+        if let Err(e) = result {
+            self.state = State::Failed(e.to_string());
+            return;
         }
 
         self.state = State::Processing {
@@ -115,17 +131,17 @@ impl AfskGui {
 
     /// Poll the worker channel and advance state if the worker has finished.
     fn poll_worker(&mut self) {
-        let finished: Option<(&'static str, Result<PathBuf, String>)> =
-            if let State::Processing { rx, action, .. } = &self.state {
-                rx.try_recv().ok().map(|result| (*action, result))
-            } else {
-                None
-            };
-
-        if let Some((action, result)) = finished {
-            self.state = match result {
-                Ok(output) => State::Done { action, output },
-                Err(e) => State::Failed(e),
+        if let State::Processing { rx, action, .. } = &self.state {
+            self.state = match rx.try_recv() {
+                Ok(Ok(output)) => State::Done {
+                    action: *action,
+                    output,
+                },
+                Ok(Err(e)) => State::Failed(e),
+                Err(mpsc::TryRecvError::Empty) => return,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    State::Failed("codec worker stopped".into())
+                }
             };
         }
     }
@@ -165,16 +181,23 @@ impl AfskGui {
                     progress,
                     ..
                 } => {
-                    // u32 progress value; precision loss is fine
-                    let v = progress.load(Ordering::Relaxed) as f32 / 1_000_000.0;
-                    draw_processing(ui.painter(), rect, action, filename, v, accent, dim_text);
+                    let v = f32::from_bits(progress.load(Ordering::Relaxed));
+                    draw_processing(
+                        ui.painter(),
+                        rect,
+                        action.label(),
+                        filename,
+                        v,
+                        accent,
+                        dim_text,
+                    );
                 }
                 State::Done { action, output } => {
                     draw_result(
                         ui.painter(),
                         rect,
                         true,
-                        &format!("{action} complete"),
+                        &format!("{} complete", action.label()),
                         &output.to_string_lossy(),
                         accent,
                         dim_text,
@@ -201,7 +224,7 @@ impl AfskGui {
 impl eframe::App for AfskGui {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.poll_worker();
-        let ctx = ui.ctx().clone();
+        let ctx = ui.ctx();
 
         // Extract only the path to avoid cloning the entire Vec<DroppedFile> every frame.
         let dropped_path: Option<PathBuf> = ctx.input(|i| {
@@ -376,14 +399,16 @@ fn draw_result(
     );
 
     // Truncate to last ~max_chars characters, safely respecting UTF-8 boundaries.
-    let max_chars = 55usize;
-    let char_count = detail.chars().count();
-    let display = if char_count > max_chars {
-        let skip = char_count - (max_chars - 1);
-        let byte_offset = detail.char_indices().nth(skip).map_or(0, |(i, _)| i);
-        format!("…{}", &detail[byte_offset..])
+    let display = if detail.chars().count() > 55 {
+        let tail = detail
+            .char_indices()
+            .rev()
+            .nth(53)
+            .and_then(|(start, _)| detail.get(start..))
+            .unwrap_or(detail);
+        std::borrow::Cow::Owned(format!("…{tail}"))
     } else {
-        detail.to_owned()
+        std::borrow::Cow::Borrowed(detail)
     };
     painter.text(
         Pos2::new(cx, cy + 28.0),
@@ -403,25 +428,10 @@ fn draw_result(
 }
 
 fn dashed_border(painter: &egui::Painter, rect: Rect, stroke: Stroke) {
-    let dash = 8.0_f32;
-    let gap = 5.0_f32;
-    let step = dash + gap;
     let r = 10.0_f32;
-
-    let seg = |from: Pos2, to: Pos2| {
-        let delta = to - from;
-        let len = delta.length();
-        if len < 1.0 {
-            return;
-        }
-        let dir = delta / len;
-        let steps = (len / step).ceil() as usize;
-        for i in 0..steps {
-            let t = i as f32 * step;
-            let a = from + dir * t;
-            let b = from + dir * (t + dash).min(len);
-            painter.line_segment([a, b], stroke);
-        }
+    let mut shapes = Vec::new();
+    let mut seg = |from: Pos2, to: Pos2| {
+        egui::Shape::dashed_line_many(&[from, to], stroke, 8.0, 5.0, &mut shapes);
     };
 
     seg(
@@ -440,6 +450,7 @@ fn dashed_border(painter: &egui::Painter, rect: Rect, stroke: Stroke) {
         Pos2::new(rect.max.x, rect.min.y + r),
         Pos2::new(rect.max.x, rect.max.y - r),
     );
+    painter.extend(shapes);
 }
 
 // ─── Entry point ─────────────────────────────────────────────────────────────
@@ -450,34 +461,7 @@ fn dashed_border(painter: &egui::Painter, rect: Rect, stroke: Stroke) {
 ///
 /// Returns an error if the native GUI runtime cannot be started.
 pub fn run() -> eframe::Result<()> {
-    // Spawn the /broadcast/* API server on a background OS thread.
-    std::thread::spawn(|| {
-        let addr: std::net::SocketAddr = std::env::var("RUSTWAVE_BIND")
-            .ok()
-            .and_then(|s| s.parse().ok())
-            .unwrap_or_else(|| std::net::SocketAddr::from(([127, 0, 0, 1], 7071)));
-
-        let rt = match tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-        {
-            Ok(rt) => rt,
-            Err(e) => {
-                tracing::error!("failed to build Tokio runtime for GUI API server: {e}");
-                return;
-            }
-        };
-
-        rt.block_on(async move {
-            let state = crate::api::state::AppState::new(false);
-            let router = crate::api::gui_router(state);
-            if let Err(e) = crate::api::run_server(router, addr).await {
-                tracing::error!("GUI API server error: {e}");
-            }
-        });
-    });
-
-    tracing::info!("GUI mode: /broadcast/* API started on 127.0.0.1:7071");
+    daemon::start_gui_server();
 
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -493,4 +477,34 @@ pub fn run() -> eframe::Result<()> {
         options,
         Box::new(|cc| Ok(Box::new(AfskGui::new(cc)) as Box<dyn eframe::App>)),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Action;
+    use std::{cell::Cell, fs};
+
+    #[test]
+    fn drop_round_trip_preserves_local_files() -> Result<(), String> {
+        let source = crate::test_directory().map_err(|e| e.to_string())?;
+        let output = crate::test_directory().map_err(|e| e.to_string())?;
+        let input = source.join("sample.bin");
+        fs::write(&input, b"RustWave").map_err(|e| e.to_string())?;
+        let progress = Cell::new(0.0);
+        let wav = Action::for_path(&input).process(&input, &output, |value| progress.set(value))?;
+        assert_eq!(wav, output.join("sample_encoded.wav"));
+        assert!((progress.get() - 1.0).abs() < f32::EPSILON);
+
+        let decode = Action::for_path(&wav);
+        let restored = decode.process(&wav, &output, |_| {})?;
+        assert_eq!(restored, output.join("sample.bin"));
+        assert_eq!(fs::read(&restored).map_err(|e| e.to_string())?, b"RustWave");
+        fs::write(&restored, b"local changes").map_err(|e| e.to_string())?;
+        assert!(decode.process(&wav, &output, |_| {}).is_err());
+        assert_eq!(
+            fs::read(restored).map_err(|e| e.to_string())?,
+            b"local changes"
+        );
+        Ok(())
+    }
 }

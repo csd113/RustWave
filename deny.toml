@@ -1,26 +1,12 @@
-# cargo-deny configuration for RustWave
-# https://embarkstudios.github.io/cargo-deny/
-
-# ---------------------------------------------------------------------------
-# Advisories — known vulnerabilities & unmaintained crates
-# ---------------------------------------------------------------------------
+# RustWave dependency policy. Run cargo audit as well for transitive
+# maintenance notices, including the Linux accessibility stack.
 [advisories]
 version = 2
-yanked  = "deny"
+yanked = "deny"
 
-# `paste` (RUSTSEC-2024-0436) is a transitive dep of eframe (via accesskit_windows
-# and metal). It is not used by our own code.
-ignore = [
-    "RUSTSEC-2024-0436",  # paste – no longer maintained
-]
-
-# ---------------------------------------------------------------------------
-# Licenses
-# ---------------------------------------------------------------------------
 [licenses]
 version = 2
-allow   = [
-    # Common permissive licences
+allow = [
     "MIT",
     "Apache-2.0",
     "Apache-2.0 WITH LLVM-exception",
@@ -28,39 +14,47 @@ allow   = [
     "BSD-3-Clause",
     "ISC",
     "Zlib",
-    "CC0-1.0",
-
-    # Weak-copyleft / other permissive
     "MPL-2.0",
-
-    # Unicode data files
     "Unicode-3.0",
-
-    # Boost Software Licence — permissive, used by `error-code` (transitive dep of eframe)
-    "BSL-1.0",
-
-    # Font licences — used by `epaint_default_fonts` (embedded egui fonts)
-    # OFL-1.1:         SIL Open Font Licence — allows free use/embedding in any software
-    # Ubuntu-font-1.0: Ubuntu Font Licence  — permits embedding in applications
+    # epaint_default_fonts embeds fonts under both of these licenses.
     "OFL-1.1",
     "Ubuntu-font-1.0",
 ]
-unused-allowed-license = "allow"
+unused-allowed-license = "deny"
 
-# ---------------------------------------------------------------------------
-# Bans — duplicate crates / disallowed crates
-# ---------------------------------------------------------------------------
 [bans]
-# All remaining duplicates are transitive deps of eframe/wgpu/winit that we
-# cannot resolve directly. Allow them globally rather than maintaining a
-# skip list that goes stale every time eframe is updated.
-multiple-versions = "allow"
-wildcards         = "allow"
+multiple-versions = "deny"
+wildcards = "deny"
 
-# ---------------------------------------------------------------------------
-# Sources — only allow crates.io
-# ---------------------------------------------------------------------------
+# Skip only reviewed older versions, so new duplicates still fail.
+skip = [
+    # core-graphics 0.23 and the older Redox API need bitflags 1.
+    "bitflags@1.3.2",
+    # winit 0.30 and AccessKit use the preceding generation of Apple bindings.
+    "block2@0.5.1", "core-foundation@0.9.4",
+    "objc2@0.5.3", "objc2-app-kit@0.2.2", "objc2-foundation@0.2.2", "objc2-ui-kit@0.2.2",
+    # openssl and core-graphics require different foreign-types APIs.
+    "foreign-types@0.3.2", "foreign-types-shared@0.1.1",
+    # ndk still depends on the JNI 0.3 compatibility layer.
+    "jni-sys@0.3.1",
+    # winit, calloop and the NDK still require rustix 0.38 or thiserror 1.
+    "linux-raw-sys@0.4.15", "rustix@0.38.44",
+    "thiserror@1.0.69", "thiserror-impl@1.0.69",
+    # png 0.18 and flate2 use different miniz_oxide versions.
+    "miniz_oxide@0.8.9",
+    # winit and parking_lot_core are behind libredox.
+    "redox_syscall@0.4.1", "redox_syscall@0.5.18",
+    # Several derives, including enumflags2 and num_enum, still need syn 2.
+    "syn@2.0.119",
+    # reqwest 0.13 requires tower-http 0.6. RustWave uses 0.7.
+    "tower-http@0.6.11",
+    # Windows core, JNI, glutin, rustix and egui use older Windows bindings.
+    "windows-link@0.2.1", "windows-link@0.100.0",
+    "windows-result@0.4.1", "windows-strings@0.5.1",
+    "windows-sys@0.52.0", "windows-sys@0.59.0", "windows-sys@0.61.2",
+]
+
 [sources]
 unknown-registry = "deny"
-unknown-git      = "deny"
-allow-registry   = ["https://github.com/rust-lang/crates.io-index"]
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

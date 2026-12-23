@@ -58,9 +58,32 @@ async fn queue_respects_limit() {
         bytes: Bytes::from(vec![byte]),
     };
 
-    state
-        .try_enqueue(file(1))
-        .await
-        .expect("first enqueue should succeed");
+    assert!(state.try_enqueue(file(1)).await.is_ok());
     assert!(state.try_enqueue(file(2)).await.is_err());
+}
+
+#[tokio::test]
+async fn wave_routes_are_standalone_only() -> Result<(), Box<dyn std::error::Error>> {
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode},
+    };
+    use tower::ServiceExt as _;
+
+    let status = |uri: &'static str| Request::get(uri).body(Body::empty());
+    let api = super::full_router(AppState::new(true));
+    let gui = super::gui_router(AppState::new(false));
+    assert_eq!(
+        api.oneshot(status("/wave/status")?).await?.status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        gui.clone().oneshot(status("/wave/status")?).await?.status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        gui.oneshot(status("/broadcast/incoming")?).await?.status(),
+        StatusCode::OK
+    );
+    Ok(())
 }

@@ -5,16 +5,18 @@
 
 pub mod broadcast;
 pub mod chan;
-pub mod errors;
+pub use super::{errors, state};
 pub mod models;
-pub mod state;
+mod response;
 pub mod wave;
 
-use axum::{Router, routing::get, routing::post};
+use super::Payload;
+use axum::{Router, extract::Multipart, routing::get, routing::post};
+use errors::ApiError;
 use std::net::SocketAddr;
 use tower_http::cors::CorsLayer;
 use tower_http::limit::RequestBodyLimitLayer;
-use tracing::info;
+use tracing::{info, warn};
 
 use state::AppState;
 
@@ -26,17 +28,15 @@ pub fn full_router(state: AppState) -> Router {
         .route("/wave/encode", post(wave::wave_encode))
         .route("/wave/decode", post(wave::wave_decode));
 
-    Router::new()
-        .merge(wave_routes)
-        .merge(broadcast_routes())
-        .merge(chan_routes())
-        .layer(CorsLayer::permissive())
-        .layer(RequestBodyLimitLayer::new(BODY_LIMIT))
-        .with_state(state)
+    router(state, wave_routes)
 }
 
 pub fn gui_router(state: AppState) -> Router {
-    Router::new()
+    router(state, Router::new())
+}
+
+fn router(state: AppState, routes: Router<AppState>) -> Router {
+    routes
         .merge(broadcast_routes())
         .merge(chan_routes())
         .layer(CorsLayer::permissive())
@@ -62,12 +62,39 @@ fn chan_routes() -> Router<AppState> {
 ///
 /// Returns an error if the TCP listener cannot bind or the server exits with an
 /// error.
-pub async fn run_server(router: Router, bind_addr: SocketAddr) -> anyhow::Result<()> {
+pub async fn run_server(router: Router, bind_addr: SocketAddr) -> std::io::Result<()> {
     let listener = tokio::net::TcpListener::bind(bind_addr).await?;
-    info!(addr = %bind_addr, "RustWave API server listening");
-    axum::serve(listener, router).await?;
-    Ok(())
+    info!(addr = %listener.local_addr()?, "RustWave API server listening");
+    axum::serve(listener, router).await
+}
+
+async fn extract_file_field(multipart: &mut Multipart) -> Result<Payload, ApiError> {
+    let Some(field) = multipart
+        .next_field()
+        .await
+        .map_err(|e| ApiError::BadRequest(format!("multipart error: {e}")))?
+    else {
+        return Err(ApiError::BadRequest(
+            "no file field found in multipart body".into(),
+        ));
+    };
+
+    let filename = field.file_name().unwrap_or("upload").to_owned();
+    let data = field
+        .bytes()
+        .await
+        .map_err(|e| ApiError::BadRequest(format!("could not read field bytes: {e}")))?;
+
+    if data.is_empty() {
+        warn!(filename = %filename, "received empty file field");
+        return Err(ApiError::BadRequest("file field is empty".into()));
+    }
+
+    Ok(Payload {
+        filename,
+        bytes: data,
+    })
 }
 
 #[cfg(test)]
-pub mod tests;
+mod tests;

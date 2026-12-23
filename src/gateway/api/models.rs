@@ -44,35 +44,7 @@ pub struct QueueEmptyResponse {
     pub status: &'static str,
 }
 
-// ── ChanNet /chan/command request types ────────────────────────────────────
-//
-// Mirrors the six commands defined in the ChanNet API reference exactly.
-// The `type` field is serialised as the serde tag so the JSON sent to
-// /chan/command matches the format ChanNet expects.
-
-#[derive(Serialize, Deserialize, Debug)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum ChanCommand {
-    /// All boards + all active (non-archived) posts. Optional delta via `since`.
-    FullExport { since: Option<u64> },
-    /// All active posts on a single board. Optional delta via `since`.
-    BoardExport { board: String, since: Option<u64> },
-    /// All posts in a single thread. Optional delta via `since`.
-    ThreadExport { thread_id: u64, since: Option<u64> },
-    /// All archived threads + posts for a single board. Always a full export.
-    ArchiveExport { board: String },
-    /// Entire database — all boards, threads, archives, posts. Use for initial
-    /// sync or recovery only; `RustChan` logs a warning when this is received.
-    ForceRefresh,
-    /// Post a new reply to an existing thread (the only write command).
-    ReplyPush {
-        board: String,
-        thread_id: u64,
-        author: String,
-        content: String,
-        timestamp: u64,
-    },
-}
+pub use crate::gateway::applications::ChanCommand;
 
 /// Returned by POST /chan/request on success.
 #[derive(Serialize)]

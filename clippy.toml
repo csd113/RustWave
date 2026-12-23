@@ -1,0 +1,18 @@
+# Clippy sees the entire lockfile, including optional platform dependencies.
+# These upstream requirements are incompatible. deny.toml separately checks
+# the specific older versions present in the active dependency graph.
+allowed-duplicate-crates = [
+    # winit and AccessKit use older Apple bindings than egui and native TLS.
+    "bitflags", "block2", "core-foundation", "objc2", "objc2-app-kit",
+    "objc2-foundation", "objc2-ui-kit",
+    # winit's Wayland and NDK stacks versus newer async and error libraries.
+    "linux-raw-sys", "rustix", "thiserror", "thiserror-impl", "jni-sys",
+    # OpenSSL vs Core Graphics, and Redox bindings for winit, parking_lot and libredox.
+    "foreign-types", "foreign-types-shared", "redox_syscall",
+    # petgraph vs indexmap, ring vs UUID, png vs flate2, and naga vs type-map.
+    "foldhash", "hashbrown", "getrandom", "miniz_oxide", "rustc-hash",
+    # Proc macros migrating to syn 3 and reqwest's tower-http 0.6 requirement.
+    "syn", "tower-http",
+    # Windows APIs used by glutin, rustix, winit, JNI, Tokio and the system proxy.
+    "windows-link", "windows-result", "windows-strings", "windows-sys",
+]
