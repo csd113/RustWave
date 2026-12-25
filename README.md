@@ -8,7 +8,7 @@ Today the gateway can turn a file into an AFSK WAV, forward it to an external Br
 
 ## Build and run
 
-Install [Rust with rustup](https://rustup.rs/) and a native build toolchain. This checkout pins Rust **1.100.1** and uses the **2024** language and formatting editions. The desktop interface uses OpenGL. On Debian or Ubuntu the build also needs `pkg-config`, `libssl-dev`, `libxcb-render0-dev`, `libxcb-shape0-dev`, `libxcb-xfixes0-dev`, `libxkbcommon-dev`, `libfontconfig-dev` and `libfreetype-dev`.
+Install [Rust with rustup](https://rustup.rs/) and a native build toolchain. This checkout pins Rust **1.101.0** and uses the **2024** language and formatting editions. The desktop interface uses OpenGL. On Debian or Ubuntu the build also needs `pkg-config`, `libssl-dev`, `libxcb-render0-dev`, `libxcb-shape0-dev`, `libxcb-xfixes0-dev`, `libxkbcommon-dev`, `libfontconfig-dev` and `libfreetype-dev`.
 
 ```sh
 git clone --branch indev-baofeng-implement https://github.com/csd113/RustWave.git
